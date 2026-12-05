@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     hf_token: str | None = None
     # HF dataset the monthly release goes to (#224).
     hf_repo_id: str = "seandavis/omicidx"
+    # DuckDB's default memory_limit is 80% of RAM (~400 GB on onclappc02).
+    # The biosample merge used ~260 GB of it on 2026-12-05, pushed the host
+    # into swap and froze it for 20 minutes. Capped so DuckDB spills to
+    # temp_directory (default: tempfile.gettempdir(), i.e. TMPDIR) instead.
+    duckdb_memory_limit: str = "150GB"
+    duckdb_temp_directory: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -144,6 +150,19 @@ def _q(value: str) -> str:
     return value.replace("'", "''")
 
 
+def limit_resources(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Cap DuckDB's memory and point its spill files at big scratch space.
+
+    ponytail: only covers connections opened here; cdsci-lake/publish's own
+    duckdb.connect() calls are bounded by the systemd unit's MemoryMax.
+    """
+    s = settings()
+    temp_dir = s.duckdb_temp_directory or tempfile.gettempdir()
+    con.execute(f"SET memory_limit = '{_q(s.duckdb_memory_limit)}'")
+    con.execute(f"SET temp_directory = '{_q(temp_dir)}'")
+    return con
+
+
 def get_duckdb_connection(database: str = ":memory:") -> duckdb.DuckDBPyConnection:
     """Create a DuckDB connection with the R2 secret pre-loaded.
 
@@ -166,7 +185,9 @@ def get_duckdb_connection(database: str = ":memory:") -> duckdb.DuckDBPyConnecti
     s = settings()
     secret_dir = os.path.join(tempfile.gettempdir(), "omicidx-duckdb-secrets")
     os.makedirs(secret_dir, exist_ok=True)
-    con = duckdb.connect(database, config={"secret_directory": secret_dir})
+    con = limit_resources(
+        duckdb.connect(database, config={"secret_directory": secret_dir})
+    )
     con.execute("INSTALL httpfs; LOAD httpfs;")
     con.execute("SET http_retries = 8;")
     con.execute("SET http_retry_wait_ms = 1000;")
@@ -286,4 +307,4 @@ def get_lake_connection(read_only: bool = False) -> duckdb.DuckDBPyConnection:
     lake as `lake` and the operational ledger as `ops` (run history +
     watermarks).
     """
-    return lake_connect(_lake_settings(), read_only=read_only)
+    return limit_resources(lake_connect(_lake_settings(), read_only=read_only))
