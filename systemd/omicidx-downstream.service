@@ -43,6 +43,15 @@ ExecStart=%h/.local/bin/uv run python -m omicidx.prefect.flows.main run
 # a hung stage sit until tomorrow's run collides with it.
 TimeoutStartSec=28800
 Nice=10
+# Every run peaked at 337 GB on this 502 GB host, and on 2026-12-05 the
+# biosample merge filled RAM and swap and froze the whole machine (ssh, web
+# apps) for ~20 minutes. DuckDB is capped at 150 GB in config.py
+# (DUCKDB_MEMORY_LIMIT); this is the backstop for everything DuckDB doesn't
+# account for. MemoryHigh throttles and reclaims; MemoryMax OOM-kills only
+# this unit (and OnFailure= notifies), never the rest of the host.
+MemoryHigh=200G
+MemoryMax=240G
+MemorySwapMax=0
 
 [Install]
 WantedBy=default.target
