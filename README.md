@@ -61,7 +61,7 @@ WHERE supplementary_file LIKE '%counts%' LIMIT 10;
 ## Available Data
 
 Flat base tables, one Parquet file each, at `latest/<file>.parquet` (rolling) and
-`v{date}/<file>.parquet` (immutable daily snapshots):
+`v{date}/<file>.parquet` (immutable daily snapshots: the 7 newest, plus each week's last for 5 weeks):
 
 | Dataset | File | Records | Source |
 |---------|------|---------|--------|
@@ -74,7 +74,15 @@ Flat base tables, one Parquet file each, at `latest/<file>.parquet` (rolling) an
 | GEO Series | `geo_series.parquet` | 280K+ | NCBI GEO |
 | GEO Platforms | `geo_platforms.parquet` | 28K+ | NCBI GEO |
 | BioSamples | `biosamples.parquet` | 51M+ | NCBI BioSample |
+| EBI BioSamples | `ebi_biosamples.parquet` | 54M+ | EBI BioSamples |
 | BioProjects | `bioprojects.parquet` | 1M+ | NCBI BioProject |
+
+The nested attribute lists are also published unnested as sibling tables, one
+row per `(accession, ordinal, ...)`, sorted by the lookup key so a filter such
+as `WHERE tag = 'tissue'` reads only the matching row groups:
+`sra_{studies,samples,experiments,runs}__attributes.parquet` (`tag`, `value`)
+and `biosamples__attribute_recs.parquet` (`harmonized_name`, `attribute_name`,
+`value`, ...). The parent files keep their nested column.
 
 The `sradb.*` and `geometadb.*` marts are published under
 `latest/sradb/*.parquet` and `latest/geometadb/*.parquet` and exposed as views by
@@ -82,8 +90,8 @@ The `sradb.*` and `geometadb.*` marts are published under
 
 ## How it's built
 
-The daily pipeline runs on Prefect (`packages/omicidx-prefect/`): NCBI/EBI →
-internal DuckLake lake → SQLMesh transform (marts) → a public bundle
+The daily pipeline is plain Python on systemd timers (`packages/omicidx-prefect/`; the name is historical): NCBI/EBI →
+internal DuckLake lake → SQL transform (marts, cdsci-lake runner) → a public bundle
 (flat Parquet + `omicidx.duckdb` + `views.sql` + provenance manifest). See `CLAUDE.md` and `docs/specs/omicidx-deliverables.md`
 for the architecture, and [ADR-0004](docs/adrs/0004-public-serving-parquet-plus-views-sql.md)
 for the public-serving contract.

@@ -9,7 +9,7 @@ After=network-online.target
 Wants=network-online.target
 OnFailure=ntfy-notify@%N.service
 # No Conflicts= with the extract units, deliberately. Conflicts= *stops* the
-# other unit, and killing a 3-hour BioSample pull at 05:00 to start the load is
+# other unit, and killing a long extract (e.g. a 3-hour BioSample pull) to start the load is
 # strictly worse than letting both run. Overlap is safe because every extract
 # stages its output locally and then writes the finished object to R2 in one
 # shot: a concurrent reader sees the previous complete object, never a partial
@@ -18,6 +18,11 @@ OnFailure=ntfy-notify@%N.service
 
 [Service]
 Type=oneshot
+# The default soft limit is 1024. A DuckDB read over many raw files (an EBI
+# BioSample catch-up or force run: ~1,500 day files, 1,159 fds measured) runs
+# out, and curl then fails with misleading errors ("Problem with the SSL CA
+# cert", "Could not resolve hostname") (#254).
+LimitNOFILE=65536
 WorkingDirectory=/home/davsean/Documents/git/omicidx
 EnvironmentFile=/home/davsean/Documents/git/omicidx/.env
 # NOT `/usr/bin/env uv` — systemd --user gives a minimal PATH that excludes
@@ -38,6 +43,15 @@ ExecStart=%h/.local/bin/uv run python -m omicidx.prefect.flows.main run
 # a hung stage sit until tomorrow's run collides with it.
 TimeoutStartSec=28800
 Nice=10
+# Every run peaked at 337 GB on this 502 GB host, and on 2026-12-05 the
+# biosample merge filled RAM and swap and froze the whole machine (ssh, web
+# apps) for ~20 minutes. DuckDB is capped at 150 GB in config.py
+# (DUCKDB_MEMORY_LIMIT); this is the backstop for everything DuckDB doesn't
+# account for. MemoryHigh throttles and reclaims; MemoryMax OOM-kills only
+# this unit (and OnFailure= notifies), never the rest of the host.
+MemoryHigh=200G
+MemoryMax=240G
+MemorySwapMax=0
 
 [Install]
 WantedBy=default.target

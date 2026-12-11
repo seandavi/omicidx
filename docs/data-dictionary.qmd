@@ -1,13 +1,12 @@
 ---
 title: Data dictionary
-description: Every column of every OmicIDX table and mart, with its DuckDB type and the lake table it comes from.
+description: Every column of every OmicIDX table and mart, with its DuckDB type.
 toc: false
 ---
 
-Every published table's columns and types, read live from the
-`data-dictionary.json` that ships with each release. The nightly build writes it
-by running `DESCRIBE` on every view, so it always matches the Parquet. **Source**
-is the internal lake table or view the file was exported from.
+Every published table's columns and types, read live from the `manifest.json`
+that ships with each release. The nightly build writes it by running `DESCRIBE`
+on every Parquet file it publishes, so it always matches the data.
 
 Filter by table or column name, for example `bioproject` to find the columns you
 can join on.
@@ -33,16 +32,18 @@ Loading the data dictionary…
   function table(t) {
     const rows = t.columns.map((c) =>
       el("tr", { "data-column": c.name.toLowerCase() },
-        el("td", {}, el("code", {}, c.name)), el("td", {}, el("code", {}, c.type))));
+        el("td", {}, el("code", {}, c.name)), el("td", {}, el("code", {}, c.type)),
+        el("td", {}, c.doc ?? "")));
     return el("details", { class: "mb-2", "data-table": name(t).toLowerCase() },
       el("summary", {}, el("strong", {}, el("code", {}, name(t))), ` · ${t.columns.length} columns`),
       el("div", { class: "ps-3" },
-        el("p", { class: "small" }, "File ", el("a", { href: DATA + t.file }, t.file),
-          " · source ", el("code", {}, t.source)),
+        el("p", { class: "small" }, "File ", el("a", { href: DATA + t.path }, t.path),
+          ` · ${t.row_count.toLocaleString()} rows`, ...(t.comment ? [" · ", t.comment] : [])),
         el("div", { class: "table-responsive" },
           el("table", { class: "table table-sm" },
             el("thead", {}, el("tr", {},
-              el("th", { scope: "col" }, "Column"), el("th", { scope: "col" }, "Type"))),
+              el("th", { scope: "col" }, "Column"), el("th", { scope: "col" }, "Type"),
+              el("th", { scope: "col" }, "Description"))),
             el("tbody", {}, ...rows)))));
   }
 
@@ -61,8 +62,8 @@ Loading the data dictionary…
   }
 
   async function main() {
-    const r = await fetch(DATA + "data-dictionary.json");
-    if (!r.ok) throw new Error(`${r.status} for ${DATA}data-dictionary.json`);
+    const r = await fetch(DATA + "manifest.json");
+    if (!r.ok) throw new Error(`${r.status} for ${DATA}manifest.json`);
     const dict = await r.json();
     const schemas = [...new Set(dict.tables.map((t) => t.schema))];
     const sections = schemas.map((s) => el("section", {},
@@ -74,8 +75,8 @@ Loading the data dictionary…
     });
     input.addEventListener("input", () => filter(sections, input.value.trim().toLowerCase()));
     root.replaceChildren(
-      el("p", { class: "small" }, `latest/ as of ${dict.publish_date} · `,
-        el("a", { href: DATA + "data-dictionary.json" }, "data-dictionary.json")),
+      el("p", { class: "small" }, `latest/ as of ${dict.release} · `,
+        el("a", { href: DATA + "manifest.json" }, "manifest.json")),
       input, ...sections);
   }
   main().catch((e) => root.replaceChildren(el("p", { class: "text-danger" }, `Couldn't load the data dictionary: ${e.message}`)));

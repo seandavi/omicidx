@@ -14,13 +14,14 @@ server, no worker container, and no deployment manifest — `prefect.yaml`,
 | `omicidx-sra-extract` | `python -m omicidx.prefect.flows.sra run` | daily 01:00 UTC (+≤30m jitter) |
 | `omicidx-ebi-biosample-extract` | `python -m omicidx.prefect.flows.ebi_biosample run` | daily 02:00 UTC (+≤30m jitter) |
 | `omicidx-biosample-extract` | `python -m omicidx.prefect.flows.biosample run` | daily 04:00 UTC (+≤30m jitter) |
+| `omicidx-metahq-extract` | `python -m omicidx.prefect.flows.metahq run` | daily 05:00 UTC (+≤30m jitter) |
 | `omicidx-geo-extract` | `python -m omicidx.prefect.flows.geo run` | daily 06:00 UTC (+≤30m jitter) |
 | `omicidx-pubmed-extract` | `python -m omicidx.prefect.flows.pubmed run` | hourly (+≤5m jitter) |
 | `omicidx-ncbi-taxonomy-extract` | `python -m omicidx.prefect.flows.ncbi_taxonomy run` | Saturday 03:00 UTC (+≤30m jitter) |
-| `omicidx-downstream` | `python -m omicidx.prefect.flows.main run` | daily 05:00 UTC (+≤15m jitter) |
-| `omicidx-ducklake-maintenance` | `omicidx-prefect run ducklake-maintenance` | Sunday 14:00 UTC (+≤30m jitter) |
-| `omicidx-hf-release` | `python -m omicidx.prefect.flows.hf_release run` | monthly, the 2nd 12:00 UTC (+≤15m jitter) |
-| `omicidx-sra-raw-prune` | `omicidx-prefect run prune-sra-raw --apply` | monthly, the 15th 14:00 UTC (+≤30m jitter) |
+| `omicidx-downstream` | `python -m omicidx.prefect.flows.main run` | daily 09:00 America/Denver (+≤15m jitter) |
+| `omicidx-ducklake-maintenance` | `omicidx-prefect run ducklake-maintenance` | Sunday 09:00 UTC (+≤30m jitter) |
+| `omicidx-hf-release` | `python -m omicidx.prefect.flows.hf_release run` | monthly, the 2nd 22:00 UTC (+≤15m jitter) |
+| `omicidx-sra-raw-prune` | `omicidx-prefect run prune-sra-raw --apply` | monthly, the 15th 09:00 UTC (+≤30m jitter) |
 
 `omicidx-biosample-extract` covers **both** NCBI full dumps (BioSample and
 BioProject) in one unit: same machinery, two URLs, both unpartitioned. It and
@@ -32,11 +33,11 @@ it crawls the EBI BioSamples HTTP API rather than pulling an NCBI bulk file, so
 it does not contend for the bandwidth the two heavy jobs fight over.
 
 `omicidx-downstream` is the entire post-extraction chain in one unit — lake load
-→ transform → parquet export → publish bundle. One unit, not
-five: the stages are strictly sequential and each consumes the previous one's
+→ transform (mart views, cdsci-lake's plain-SQL runner, ADR-0008) → publish
+bundle. One unit, not three: the stages are strictly sequential and each consumes the previous one's
 output, so splitting them would only buy `After=` ordering the single process
 already has. It declares no `Conflicts=` with the extracts either — the load
-reads raw files that are already complete, so an extract still running at 05:00
+reads raw files that are already complete, so an extract still running at the downstream start
 just means its newest partition lands in tomorrow's load. **Nothing downstream
 waits on an extract any more**, which is the whole point of #149: a slow or
 failing extract can no longer hold the publish hostage, which is exactly what
@@ -102,11 +103,11 @@ has reviewed a dry run (`omicidx-prefect run prune-sra-raw`, no `--apply`).
 ## Scratch space
 
 `omicidx-downstream` sets `TMPDIR=/data/davsean/tmp`. This is not optional:
-`publish-bundle` re-materializes every exported table into a local DuckLake
-before uploading, so it needs more free space than the entire snapshot — 63.4 GB
-on 2026-08-15 and growing, against a 30 GB `/tmp`. Run the stage by hand and you
-must export `TMPDIR` yourself, or it dies with `No space left on device` after
-doing all the work.
+`publish-bundle` builds the whole bundle on local disk (every exported table as
+Parquet, plus `omicidx.duckdb`) before uploading it, so it needs more free space
+than the entire snapshot — about 50 GB in 2026-11 and growing, against a 30 GB
+`/tmp`. Run the stage by hand and you must export `TMPDIR` yourself, or it dies
+with `No space left on device` after doing all the work.
 
 ## Recovery after a failed downstream run
 
@@ -116,9 +117,16 @@ earlier one is safe, just slower:
 ```bash
 omicidx-prefect run ducklake-load
 omicidx-prefect run transform
-omicidx-prefect run parquet-export
 omicidx-prefect run publish-bundle
 ```
+
+One exception to "idempotent": a completed `v{date}/` folder is never
+overwritten (cdsci-lake ADR-0027). Re-running `publish-bundle` on the same UTC
+day after a *successful* publish finishes only `latest/` if the bundle's files
+are the same, and fails if they differ (the lake moved on). To re-publish a day
+that went out broken, delete that `v{date}/` folder in the bucket first, then
+re-run. `omicidx-prefect run publish-bundle --dry-run` prints the upload plan
+without writing.
 
 `omicidx-geo-extract` also declares no `Conflicts=`, for the same reason: it is
 bandwidth-light (tens of thousands of small `acc.cgi` requests, <1 GB RSS). The
@@ -178,7 +186,11 @@ Snapshots written by the downstream chain carry `run_id` in their
 `commit_extra_info`, and on a scheduled run that id is systemd's
 `INVOCATION_ID` — so `journalctl _SYSTEMD_INVOCATION_ID=<id>` pulls up the log
 for any snapshot you find in the lake. (Snapshots written before #158 carry
-`prefect_run_id` instead; those ids are gone with the server.)
+`prefect_run_id` instead; those ids are gone with the server.) The exception is
+the transform stage: cdsci-lake's runner records each mart view as its own
+`lake_ops.run` row (`source = '<schema>.<name>'`) with the ledger's uuid as
+`run_id`, so a mart snapshot is found through `lake_ops.run`, then
+`journalctl --user -u omicidx-downstream` around its `started_at`.
 
 ## Logs in ClickHouse
 
@@ -204,6 +216,20 @@ WHERE unit LIKE 'omicidx-%' AND level IN ('ERROR', 'CRITICAL')
 SELECT unit, max(timestamp) AS last_line FROM systemd_user_jobs
 WHERE unit LIKE 'omicidx-%' GROUP BY unit
 HAVING last_line < now() - INTERVAL 26 HOUR;
+```
+
+## MetaHQ: the new-release check
+
+`omicidx-metahq-extract` is MetaHQ's new-version check and its extract in one
+(#266). Each run asks Zenodo for the concept record's newest version; a version
+already landed is a no-op, and a new one lands whole under
+`metahq/raw/<version>/`, so the next `omicidx-downstream` loads and publishes
+it. Install it like the others:
+
+```bash
+cp systemd/omicidx-metahq-extract.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now omicidx-metahq-extract.timer
 ```
 
 ## GEO: never stack two extracts
