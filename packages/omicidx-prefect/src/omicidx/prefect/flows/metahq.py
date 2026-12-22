@@ -25,7 +25,7 @@ import tempfile
 import click
 import httpx
 from omicidx.prefect.config import get_upath
-from omicidx.prefect.flows.biosample import _download
+from omicidx.prefect.flows.biosample import HEADERS, _download
 from omicidx.prefect.semaphore import SemaphoreStore
 from omicidx.prefect.source import run_extraction
 from upath import UPath
@@ -56,7 +56,7 @@ def latest_tarball() -> tuple[str, UPath] | None:
 
 def latest_release() -> dict:
     """Zenodo's newest version of the concept record: version, record id, file url/md5."""
-    response = httpx.get(LATEST_URL, timeout=60, follow_redirects=True)
+    response = httpx.get(LATEST_URL, headers=HEADERS, timeout=60, follow_redirects=True)
     response.raise_for_status()
     record = response.json()
     (file,) = [f for f in record["files"] if f["key"] == TARBALL]
