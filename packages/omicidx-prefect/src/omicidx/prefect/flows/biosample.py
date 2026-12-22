@@ -40,6 +40,8 @@ log = logging.getLogger(__name__)
 
 BIOSAMPLE_URL = "https://ftp.ncbi.nlm.nih.gov/biosample/biosample_set.xml.gz"
 BIOPROJECT_URL = "https://ftp.ncbi.nlm.nih.gov/bioproject/bioproject.xml"
+# Zenodo answers httpx's default User-Agent with 403.
+HEADERS = {"User-Agent": "omicidx (+https://github.com/seandavi/omicidx)"}
 
 
 @tenacity.retry(
@@ -51,7 +53,9 @@ def _download(url: str, dest: str) -> None:
     log.info(f"Downloading {url}")
     with (
         open(dest, "wb") as f,
-        httpx.stream("GET", url, timeout=120, follow_redirects=True) as response,
+        httpx.stream(
+            "GET", url, headers=HEADERS, timeout=120, follow_redirects=True
+        ) as response,
     ):
         response.raise_for_status()
         for chunk in response.iter_bytes():

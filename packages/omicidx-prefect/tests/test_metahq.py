@@ -1,7 +1,9 @@
 """MetaHQ (#266): BSON annotation parsing and the dense-closure → edges conversion."""
 
+import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
+from omicidx.prefect.flows import biosample, metahq
 from omicidx.prefect.flows.ducklake_metahq import closure_edges, parse_annotations
 
 
@@ -58,3 +60,29 @@ def test_closure_edges_reads_columns_as_terms(tmp_path):
         ("root", "root"),
     ]
     assert set(edges["ontology"].to_pylist()) == {"uberon"}
+
+
+def test_zenodo_requests_send_a_descriptive_user_agent(monkeypatch, tmp_path):
+    record = {
+        "id": 1,
+        "doi": "10.5281/zenodo.1",
+        "metadata": {"version": "v1"},
+        "files": [
+            {
+                "key": metahq.TARBALL,
+                "links": {"self": "https://zenodo.org/content"},
+                "checksum": "md5:0",
+            }
+        ],
+    }
+    agents = []
+
+    def send(client, request, **kwargs):
+        agents.append(request.headers["user-agent"])
+        return httpx.Response(200, json=record, request=request)
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    release = metahq.latest_release()
+    biosample._download(release["url"], str(tmp_path / "tarball"))
+    assert len(agents) == 2
+    assert all("github.com/seandavi/omicidx" in agent for agent in agents), agents
