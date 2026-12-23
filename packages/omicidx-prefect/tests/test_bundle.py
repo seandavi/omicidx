@@ -107,6 +107,13 @@ def test_bundle_layout_manifest_and_anonymous_read(tmp_path, served):
         {"schema", "table", "row_count", "path", "sha256", "columns"} <= set(t)
         for t in written["tables"]
     )
+    # The data dictionary page (docs/data-dictionary.qmd, #130) reads these.
+    assert {"release", "tables"} <= set(written)
+    assert all(
+        "comment" in t and t["columns"] and {"name", "type", "doc"} <= set(c)
+        for t in written["tables"]
+        for c in t["columns"]
+    )
 
     # croissant.json (#269): one file + record set per table, URLs in this folder.
     doc = json.loads((folder / "croissant.json").read_text())
