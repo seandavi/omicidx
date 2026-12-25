@@ -3,7 +3,7 @@ Description=Monthly omicidx HuggingFace release
 Documentation=https://github.com/seandavi/omicidx/issues/204
 
 [Timer]
-# The 2nd at 22:00 UTC: after that day's downstream run (09:00 America/Denver,
+# The 2nd at 22:00 UTC: after that day's downstream run (08:00 UTC,
 # so 15:00-16:00 UTC, about 1.5h), so the 2nd's
 # folder is normally complete and becomes that month's release. The flow takes
 # the newest folder that has a manifest.json; if that is still last month's,
