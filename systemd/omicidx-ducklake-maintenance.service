@@ -11,6 +11,10 @@ OnFailure=ntfy-notify@%N.service
 Type=oneshot
 WorkingDirectory=/home/davsean/Documents/git/omicidx
 EnvironmentFile=/home/davsean/Documents/git/omicidx/.env
+# Compaction spills far more than /tmp (a 40 GB volume) can hold: it failed with
+# DuckDB's "failed to offload data block" at 26 GB. Same scratch as
+# omicidx-downstream.service.
+Environment=TMPDIR=/data/davsean/tmp
 # No arguments, on purpose: bare `ducklake-maintenance` runs cleanup +
 # compaction with retention UNBOUNDED, so the scheduled path can only ever
 # extend history. Expiring snapshots requires an operator passing
