@@ -18,10 +18,10 @@ server, no worker container, and no deployment manifest — `prefect.yaml`,
 | `omicidx-geo-extract` | `python -m omicidx.prefect.flows.geo run` | daily 06:00 UTC (+≤30m jitter) |
 | `omicidx-pubmed-extract` | `python -m omicidx.prefect.flows.pubmed run` | hourly (+≤5m jitter) |
 | `omicidx-ncbi-taxonomy-extract` | `python -m omicidx.prefect.flows.ncbi_taxonomy run` | Saturday 03:00 UTC (+≤30m jitter) |
-| `omicidx-downstream` | `python -m omicidx.prefect.flows.main run` | daily 09:00 America/Denver (+≤15m jitter) |
-| `omicidx-ducklake-maintenance` | `omicidx-prefect run ducklake-maintenance` | Sunday 09:00 UTC (+≤30m jitter) |
+| `omicidx-downstream` | `python -m omicidx.prefect.flows.main run` | daily 08:00 UTC (+≤15m jitter) |
+| `omicidx-ducklake-maintenance` | `omicidx-prefect run ducklake-maintenance` | Sunday 17:00 UTC (+≤30m jitter) |
 | `omicidx-hf-release` | `python -m omicidx.prefect.flows.hf_release run` | monthly, the 2nd 22:00 UTC (+≤15m jitter) |
-| `omicidx-sra-raw-prune` | `omicidx-prefect run prune-sra-raw --apply` | monthly, the 15th 09:00 UTC (+≤30m jitter) |
+| `omicidx-sra-raw-prune` | `omicidx-prefect run prune-sra-raw --apply` | monthly, the 15th 17:00 UTC (+≤30m jitter) |
 
 `omicidx-biosample-extract` covers **both** NCBI full dumps (BioSample and
 BioProject) in one unit: same machinery, two URLs, both unpartitioned. It and

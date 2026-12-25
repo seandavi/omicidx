@@ -3,8 +3,8 @@ Description=Weekly NCBI Taxonomy taxdump extraction
 
 [Timer]
 # Weekly: renames trickle in, and a week's lag on a name is harmless (the taxid
-# is always right). Saturday 03:00 UTC lands it before that day's 09:00 America/Denver
-# omicidx-downstream load, so the new names publish the same morning.
+# is always right). Saturday 03:00 UTC lands it before that day's 08:00 UTC
+# omicidx-downstream load, so the new names publish the same night.
 OnCalendar=Sat *-*-* 03:00:00 UTC
 RandomizedDelaySec=1800
 # A missed week catches up on next boot; the per-day semaphore makes a repeat

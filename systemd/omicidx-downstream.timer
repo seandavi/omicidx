@@ -3,15 +3,18 @@ Description=Daily omicidx downstream pipeline (lake load -> transform -> export 
 Documentation=https://github.com/seandavi/omicidx/issues/158
 
 [Timer]
-# 09:00 America/Denver (15:00 UTC in summer, 16:00 in winter): after every
-# extract slot, including GEO at 06:00 UTC, which finishes by ~07:00 UTC even on
-# the 1st when two months re-run. At 05:00 GEO landed after the chain started, so
-# each night's GEO data was published a day late. The chain reads whatever raw the extract timers have landed; it does not wait on
+# 08:00 UTC (01:00 in Denver in winter, 02:00 in summer): overnight, because the
+# chain keeps the host's /data disk about 90% busy for the 4-6.5 h it runs, and
+# at 09:00 America/Denver that was the whole working day. UTC like the extracts,
+# so the gap after them doesn't change with daylight saving time: GEO (06:00 UTC)
+# finishes by ~07:00 UTC even on the 1st when two months re-run, and BioSample
+# (04:00 UTC) by ~07:10. At 05:00 UTC GEO landed after the chain started, so each
+# night's GEO data was published a day late. The chain reads whatever raw the extract timers have landed; it does not wait on
 # them, so an extract that overruns lands in the next day's load instead of
 # blocking this one. That decoupling is the point of #149 — a wedged extract
 # can no longer hold the publish hostage, which is exactly what GEO did for a
 # month (#174).
-OnCalendar=*-*-* 09:00:00 America/Denver
+OnCalendar=*-*-* 08:00:00 UTC
 RandomizedDelaySec=900
 Persistent=true
 
